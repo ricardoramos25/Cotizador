@@ -470,6 +470,23 @@
                 </div>
             </div>
 
+            <div class="form-section" style="border-left-color: #c96f1a;">
+                <h3 style="margin-bottom: 16px; color: #333;">Envio de Flete Nacional</h3>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="incluyeFlete">
+                            <input type="checkbox" id="incluyeFlete" style="width:auto; margin-right:8px;">
+                            Incluir flete nacional en la cotización
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label for="costoFlete">Costo del Flete (L)</label>
+                        <input type="number" id="costoFlete" placeholder="Ej: 500.00" min="0" step="0.01" value="0" disabled>
+                        <span class="error" id="errorFlete"></span>
+                    </div>
+                </div>
+            </div>
+
             <div class="form-section">
                 <h3 style="margin-bottom: 20px; color: #333;">Agregar Línea de Cotización</h3>
                 
@@ -556,6 +573,10 @@
                         <span id="valorTotal">L 0.00</span>
                     </div>
                     <div class="summary-row">
+                        <span>Flete Nacional:</span>
+                        <span id="valorFlete">L 0.00</span>
+                    </div>
+                    <div class="summary-row">
                         <span>Impuesto ISV 15%:</span>
                         <span id="impuestoIsv">L 0.00</span>
                     </div>
@@ -612,6 +633,10 @@
                         <span id="previewSubtotal">L 0.00</span>
                     </div>
                     <div class="preview-total-row">
+                        <span>Flete Nacional</span>
+                        <span id="previewFlete">L 0.00</span>
+                    </div>
+                    <div class="preview-total-row">
                         <span>ISV 15%</span>
                         <span id="previewIsv">L 0.00</span>
                     </div>
@@ -659,19 +684,63 @@
 
         let cotizacionActual = [];
 
+        function obtenerCostoFlete() {
+            const incluyeFlete = document.getElementById('incluyeFlete').checked;
+            if (!incluyeFlete) return 0;
+
+            const costo = parseFloat(document.getElementById('costoFlete').value);
+            return Number.isFinite(costo) && costo > 0 ? costo : 0;
+        }
+
+        function validarFlete() {
+            const incluyeFlete = document.getElementById('incluyeFlete').checked;
+            const costoInput = document.getElementById('costoFlete');
+            const errorFlete = document.getElementById('errorFlete');
+
+            costoInput.disabled = !incluyeFlete;
+            errorFlete.textContent = '';
+
+            if (incluyeFlete) {
+                const costo = parseFloat(costoInput.value);
+                if (!Number.isFinite(costo) || costo < 0) {
+                    errorFlete.textContent = 'Ingresa un costo de flete válido';
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         function formatearLempiras(valor) {
             return `L ${Number(valor).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        }
+
+        function crearNombreArchivoPDF(cliente, fecha) {
+            const nombreSeguro = cliente
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-zA-Z0-9 _-]/g, '')
+                .trim()
+                .replace(/\s+/g, '-')
+                .replace(/-+/g, '-');
+
+            const fechaArchivo = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+            const nombreCliente = nombreSeguro || 'Cliente';
+
+            return `Cotizacion-${nombreCliente}-${fechaArchivo}.pdf`;
         }
 
         function calcularResumenCotizacion() {
             const totalUnidades = cotizacionActual.reduce((sum, item) => sum + item.cantidad, 0);
             const subtotal = cotizacionActual.reduce((sum, item) => sum + item.total, 0);
+            const flete = obtenerCostoFlete();
             const impuestoIsv = subtotal * 0.15;
-            const total = subtotal + impuestoIsv;
+            const total = subtotal + flete + impuestoIsv;
 
             return {
                 totalUnidades,
                 subtotal,
+                flete,
                 impuestoIsv,
                 total,
                 lineas: cotizacionActual.length
@@ -685,6 +754,8 @@
         document.getElementById('porcentaje').addEventListener('change', actualizarPrecio);
         document.getElementById('numeracion').addEventListener('change', actualizarPrecio);
         document.getElementById('cantidad').addEventListener('input', actualizarPrecio);
+        document.getElementById('incluyeFlete').addEventListener('change', actualizarCostoFlete);
+        document.getElementById('costoFlete').addEventListener('input', actualizarCostoFlete);
 
         actualizarTipoVenta();
 
@@ -834,6 +905,7 @@
             } else {
                 priceDisplay.style.display = 'none';
             }
+
         }
 
         function obtenerPrecioUnitario(numeracion, tipoVenta, porcentaje) {
@@ -936,6 +1008,7 @@
 
             document.getElementById('totalUnidades').textContent = resumen.totalUnidades;
             document.getElementById('valorTotal').textContent = formatearLempiras(resumen.subtotal);
+            document.getElementById('valorFlete').textContent = formatearLempiras(resumen.flete);
             document.getElementById('impuestoIsv').textContent = formatearLempiras(resumen.impuestoIsv);
             document.getElementById('totalConImpuesto').textContent = formatearLempiras(resumen.total);
 
@@ -954,6 +1027,7 @@
             const previewUnidades = document.getElementById('previewUnidades');
             const previewCliente = document.getElementById('previewCliente');
             const previewSubtotal = document.getElementById('previewSubtotal');
+            const previewFlete = document.getElementById('previewFlete');
             const previewIsv = document.getElementById('previewIsv');
             const previewTotal = document.getElementById('previewTotal');
 
@@ -969,6 +1043,7 @@
             previewLineas.textContent = `Líneas: ${resumen.lineas}`;
             previewUnidades.textContent = `Unidades: ${resumen.totalUnidades}`;
             previewSubtotal.textContent = formatearLempiras(resumen.subtotal);
+            previewFlete.textContent = formatearLempiras(resumen.flete);
             previewIsv.textContent = formatearLempiras(resumen.impuestoIsv);
             previewTotal.textContent = formatearLempiras(resumen.total);
 
@@ -993,7 +1068,7 @@
             const fecha = new Date();
             const resumen = calcularResumenCotizacion();
             const clientePDF = document.getElementById('nombreCliente').value.trim();
-            const nombreArchivo = `cotizacion-${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}.pdf`;
+            const nombreArchivo = crearNombreArchivoPDF(clientePDF, fecha);
 
             // Intentar usar papel membretado con pdf-lib
             try {
@@ -1128,6 +1203,7 @@
 
                 const totalesData = [
                     ['Subtotal:', formatearLempiras(resumen.subtotal)],
+                    ['Flete Nacional:', formatearLempiras(resumen.flete)],
                     ['ISV 15%:', formatearLempiras(resumen.impuestoIsv)],
                     ['TOTAL:', formatearLempiras(resumen.total)]
                 ];
@@ -1205,8 +1281,9 @@
                 const finalY = doc.lastAutoTable.finalY + 10;
                 doc.setFont('helvetica', 'bold');
                 doc.text(`Subtotal: ${formatearLempiras(resumen.subtotal)}`, 130, finalY);
-                doc.text(`ISV 15%: ${formatearLempiras(resumen.impuestoIsv)}`, 130, finalY + 8);
-                doc.text(`TOTAL: ${formatearLempiras(resumen.total)}`, 130, finalY + 16);
+                doc.text(`Flete Nacional: ${formatearLempiras(resumen.flete)}`, 130, finalY + 8);
+                doc.text(`ISV 15%: ${formatearLempiras(resumen.impuestoIsv)}`, 130, finalY + 16);
+                doc.text(`TOTAL: ${formatearLempiras(resumen.total)}`, 130, finalY + 24);
 
                 doc.save(nombreArchivo);
             }
@@ -1254,6 +1331,7 @@ ${index + 1}. Numeración ${item.numeracion} - ${detalleVenta}
 ${'-'.repeat(50)}
 TOTAL DE UNIDADES: ${resumenTotales.totalUnidades}
 SUBTOTAL: ${formatearLempiras(resumenTotales.subtotal)}
+FLETE NACIONAL: ${formatearLempiras(resumenTotales.flete)}
 IMPUESTO ISV 15%: ${formatearLempiras(resumenTotales.impuestoIsv)}
 TOTAL: ${formatearLempiras(resumenTotales.total)}
 ${'-'.repeat(50)}
@@ -1270,7 +1348,31 @@ ${'-'.repeat(50)}
                 document.getElementById('numeracion').value = '';
                 document.getElementById('cantidad').value = '';
                 actualizarTipoVenta();
+                document.getElementById('costoFlete').value = 0;
+                document.getElementById('costoFlete').disabled = true;
+                document.getElementById('incluyeFlete').checked = false;
             }
+        }
+
+        function actualizarCostoFlete() {
+            const incluyeFlete = document.getElementById('incluyeFlete').checked;
+            const costoFleteInput = document.getElementById('costoFlete');
+
+            if (incluyeFlete) {
+                costoFleteInput.disabled = false;
+                costoFleteInput.focus();
+            } else {
+                costoFleteInput.disabled = true;
+                costoFleteInput.value = 0;
+                document.getElementById('errorFlete').textContent = '';
+            }
+
+            validarFlete();
+            actualizarTabla();
+        }
+
+        function actualizarResumenConFlete() {
+            actualizarTabla();
         }
     </script>
 </body>
